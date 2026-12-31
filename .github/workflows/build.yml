@@ -70,7 +70,7 @@ jobs:
       - name: Release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create build-${{ github.run_number }} rp-windows.zip --title "Windows build ${{ github.run_number }}" --notes "${{ github.sha }} / OPL3: Nuked OPL3 (LGPL-2.1) https://github.com/nukeykt/Nuked-OPL3" --latest
+        run: gh release create build-${{ github.run_number }} rp-windows.zip --title "Windows build ${{ github.run_number }}" --notes "${{ github.sha }} / OPL3 Nuked OPL3 (LGPL-2.1) https://github.com/nukeykt/Nuked-OPL3" --latest
       - name: Save log
         if: always()
         env:
