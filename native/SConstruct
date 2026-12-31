@@ -1,0 +1,4 @@
+env = SConscript("godot-cpp/SConstruct")
+env.Append(CPPPATH=["."])
+lib = env.SharedLibrary("../bin/opl" + env["suffix"] + env["SHLIBSUFFIX"], ["opl.cpp", "opl3.c"])
+Default(lib)

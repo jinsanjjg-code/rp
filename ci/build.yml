@@ -1,0 +1,86 @@
+name: build-windows
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+env:
+  V: "4.4.1"
+  OPL: 267ec689abd2792469698a85bec1ebb4d57254ce
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        id: godot
+        with:
+          path: |
+            ~/godot
+            ~/.local/share/godot/export_templates
+          key: godot-${{ env.V }}-win64-v1
+      - uses: actions/cache@v4
+        with:
+          path: |
+            native/godot-cpp
+            native/.sconsign.dblite
+            bin
+          key: opl-${{ env.V }}-${{ env.OPL }}-${{ hashFiles('native/opl.cpp', 'native/SConstruct') }}
+          restore-keys: opl-${{ env.V }}-
+      - name: Install Godot
+        if: steps.godot.outputs.cache-hit != 'true'
+        run: |
+          base=https://github.com/godotengine/godot/releases/download/$V-stable
+          T=~/.local/share/godot/export_templates/$V.stable
+          mkdir -p ~/godot $T
+          curl -fsSL -o g.zip $base/Godot_v$V-stable_linux.x86_64.zip
+          unzip -q g.zip -d ~/godot
+          mv ~/godot/Godot_v$V-stable_linux.x86_64 ~/godot/godot
+          curl -fsSL -o t.tpz $base/Godot_v$V-stable_export_templates.tpz
+          unzip -q -j t.tpz templates/windows_release_x86_64.exe templates/windows_debug_x86_64.exe templates/version.txt -d $T
+          rm g.zip t.tpz
+      - name: Build OPL3 extension
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq scons mingw-w64
+          [ -f native/godot-cpp/SConstruct ] || git clone -q --depth 1 -b godot-$V-stable https://github.com/godotengine/godot-cpp native/godot-cpp
+          for f in opl3.c opl3.h; do
+            curl -fsSL -o native/$f https://raw.githubusercontent.com/nukeykt/Nuked-OPL3/$OPL/$f
+          done
+          cd native
+          scons -j$(nproc) platform=linux target=template_debug
+          scons -j$(nproc) platform=windows target=template_release
+          cd ..
+          printf '%s\n' '[configuration]' 'entry_symbol="opl_init"' 'compatibility_minimum="4.4"' '' '[libraries]' 'linux.x86_64="res://bin/opl.linux.template_debug.x86_64.so"' 'windows.x86_64="res://bin/opl.windows.template_release.x86_64.dll"' > opl.gdextension
+          mkdir -p .godot
+          echo 'res://opl.gdextension' > .godot/extension_list.cfg
+      - name: Test and export
+        shell: bash
+        run: |
+          ~/godot/godot --headless --path . --import 2>&1 | tee build.log
+          ~/godot/godot --headless --path . --quit-after 180 2>&1 | tee -a build.log
+          if grep -E "SCRIPT ERROR|Parse Error|^ERROR" build.log; then exit 1; fi
+          grep "OPL3 ok" build.log
+          mkdir -p build
+          ~/godot/godot --headless --path . --export-release "Windows Desktop" build/rp.exe 2>&1 | tee -a build.log
+          test -f build/rp.exe
+          test -f build/opl.windows.template_release.x86_64.dll
+          cd build && zip -9 -r ../rp-windows.zip .
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create build-${{ github.run_number }} rp-windows.zip --title "Windows build ${{ github.run_number }}" --notes "${{ github.sha }} / OPL3: Nuked OPL3 (LGPL-2.1) https://github.com/nukeykt/Nuked-OPL3" --latest
+      - name: Save log
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir /tmp/l
+          cp build.log /tmp/l/ 2>/dev/null || true
+          echo "run ${{ github.run_number }} ${{ job.status }} ${{ github.sha }}" > /tmp/l/status.txt
+          cd /tmp/l
+          git init -q -b ci-log
+          git add .
+          git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm log
+          git push -qf https://x-access-token:$GH_TOKEN@github.com/${{ github.repository }} ci-log
