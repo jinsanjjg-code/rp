@@ -1,4 +1,6 @@
 env = SConscript("godot-cpp/SConstruct")
 env.Append(CPPPATH=["."])
+# SCons가 'lib' 접두사를 붙이지 않게 해서 opl.gdextension의 경로와 맞춤
+env["SHLIBPREFIX"] = ""
 lib = env.SharedLibrary("../bin/opl" + env["suffix"] + env["SHLIBSUFFIX"], ["opl.cpp", "opl3.c"])
 Default(lib)
