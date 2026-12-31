@@ -1,0 +1,60 @@
+name: build-windows
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+env:
+  V: "4.4.1"
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        id: godot
+        with:
+          path: |
+            ~/godot
+            ~/.local/share/godot/export_templates
+          key: godot-${{ env.V }}-win64-v1
+      - name: Install Godot
+        if: steps.godot.outputs.cache-hit != 'true'
+        run: |
+          base=https://github.com/godotengine/godot/releases/download/$V-stable
+          T=~/.local/share/godot/export_templates/$V.stable
+          mkdir -p ~/godot $T
+          curl -fsSL -o g.zip $base/Godot_v$V-stable_linux.x86_64.zip
+          unzip -q g.zip -d ~/godot
+          mv ~/godot/Godot_v$V-stable_linux.x86_64 ~/godot/godot
+          curl -fsSL -o t.tpz $base/Godot_v$V-stable_export_templates.tpz
+          unzip -q -j t.tpz templates/windows_release_x86_64.exe templates/windows_debug_x86_64.exe templates/version.txt -d $T
+          rm g.zip t.tpz
+      - name: Test and export
+        shell: bash
+        run: |
+          ~/godot/godot --headless --path . --import 2>&1 | tee build.log
+          ~/godot/godot --headless --path . --quit-after 180 2>&1 | tee -a build.log
+          if grep -E "SCRIPT ERROR|Parse Error|^ERROR" build.log; then exit 1; fi
+          mkdir -p build
+          ~/godot/godot --headless --path . --export-release "Windows Desktop" build/rp.exe 2>&1 | tee -a build.log
+          test -f build/rp.exe
+          cd build && zip -9 ../rp-windows.zip rp.exe
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create build-${{ github.run_number }} rp-windows.zip --title "Windows build ${{ github.run_number }}" --notes "${{ github.sha }}" --latest
+      - name: Save log
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir /tmp/l
+          cp build.log /tmp/l/ 2>/dev/null || true
+          echo "run ${{ github.run_number }} ${{ job.status }} ${{ github.sha }}" > /tmp/l/status.txt
+          cd /tmp/l
+          git init -q -b ci-log
+          git add .
+          git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm log
+          git push -qf https://x-access-token:$GH_TOKEN@github.com/${{ github.repository }} ci-log
