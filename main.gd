@@ -1,7 +1,9 @@
 extends Node3D
+# 마을과 플레이어 기본부. 하늘/지형/자연은 하위 스크립트(world.gd, bigworld.gd)가 만든다
 
 const Poly = preload("res://poly.gd")
 const Person = preload("res://person.gd")
+const WORLD_LIMIT := 1900.0
 
 var noise := FastNoiseLite.new()
 var rng := RandomNumberGenerator.new()
@@ -34,19 +36,13 @@ func _ready() -> void:
 	_ui()
 
 func _sky() -> void:
-	var env = Environment.new()
-	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color("9fd0ee")
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color("b8c4d8")
-	env.ambient_light_energy = 0.6
-	var we = WorldEnvironment.new()
-	we.environment = env
-	add_child(we)
-	var sun = DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-50, 35, 0)
-	sun.shadow_enabled = true
-	add_child(sun)
+	pass
+
+func _terrain() -> void:
+	pass
+
+func _nature() -> void:
+	pass
 
 func _solid(shape: Shape3D, pos: Vector3, yaw := 0.0) -> void:
 	var body = StaticBody3D.new()
@@ -56,26 +52,6 @@ func _solid(shape: Shape3D, pos: Vector3, yaw := 0.0) -> void:
 	body.position = pos
 	body.rotation.y = yaw
 	add_child(body)
-
-func _terrain() -> void:
-	var st = Poly.begin()
-	for ix in range(-40, 40, 2):
-		for iz in range(-40, 40, 2):
-			var p = []
-			for o in [Vector2(0, 0), Vector2(2, 0), Vector2(2, 2), Vector2(0, 2)]:
-				var x = ix + o.x
-				var z = iz + o.y
-				p.append(Vector3(x, height(x, z), z))
-			for t in [[0, 1, 2], [0, 2, 3]]:
-				var c: Vector3 = (p[t[0]] + p[t[1]] + p[t[2]]) / 3.0
-				var col = Color("6aa84f").darkened(rng.randf() * 0.12)
-				if Vector2(c.x, c.z).length() < 6.0 or (absf(c.x) < 1.6 and c.z > 0.0):
-					col = Color("b7a27c").darkened(rng.randf() * 0.1)
-				elif c.y > 4.0:
-					col = Color("8d8a7a")
-				Poly.tri(st, p[t[0]], p[t[1]], p[t[2]], col, c + Vector3.DOWN)
-	var m = Poly.node(st, self)
-	_solid(m.mesh.create_trimesh_shape(), Vector3.ZERO)
 
 func _house(pos: Vector3, i: int) -> void:
 	var walls = [Color("f1e0c0"), Color("e8c9a8"), Color("dcdcd0")][i % 3]
@@ -123,43 +99,12 @@ func _well() -> void:
 	s.height = 2.0
 	_solid(s, Vector3(0, 1, 0))
 
-func _nature() -> void:
-	var st = Poly.begin()
-	for i in 150:
-		var a = rng.randf() * TAU
-		var r = rng.randf_range(21.0, 38.0)
-		var p = Vector3(cos(a) * r, 0, sin(a) * r)
-		if absf(p.x) < 3.0 and p.z > 0.0:
-			continue
-		p.y = height(p.x, p.z) - 0.1
-		if i % 6 == 0:
-			Poly.ball(st, p, rng.randf_range(0.4, 1.0), Color("8b8d88"))
-			continue
-		var k = rng.randf_range(0.8, 1.4)
-		Poly.frustum(st, p, 0.3 * k, 0.22 * k, 1.4 * k, 6, Color("6e4a2b"))
-		for j in 3:
-			Poly.frustum(st, p + Vector3(0, (1.1 + j * 0.8) * k, 0), (1.6 - j * 0.4) * k, 0.0, 1.4 * k, 7, Color("2f7a3d").lightened(j * 0.07))
-		var s = CylinderShape3D.new()
-		s.radius = 0.4
-		s.height = 3.0
-		_solid(s, p + Vector3(0, 1.5, 0))
-	for i in 72:
-		var a = TAU * i / 72.0
-		var p = Vector3(cos(a) * 20.0, 0, sin(a) * 20.0)
-		if absf(p.x) < 3.0 and p.z > 0.0:
-			continue
-		Poly.box(st, p + Vector3(0, 0.5, 0), Vector3(0.2, 1.0, 0.2), Color("8a6339"))
-	for i in 250:
-		var p = Vector3(rng.randf_range(-19, 19), 0, rng.randf_range(-19, 19))
-		if p.length() > 7.0 and absf(p.x) > 2.0:
-			Poly.frustum(st, p, 0.1, 0.0, 0.35, 4, Color("4f9140"))
-			if i % 5 == 0:
-				Poly.ball(st, p + Vector3(0, 0.38, 0), 0.09, Color.from_hsv(rng.randf(), 0.6, 1.0))
-	Poly.node(st, self)
-
 func _player() -> void:
 	player = CharacterBody3D.new()
 	player.position = Vector3(0, 0.2, 9)
+	# 산과 강둑을 오를 수 있게 경사 한계를 높임
+	player.floor_max_angle = deg_to_rad(62.0)
+	player.floor_snap_length = 0.5
 	add_child(player)
 	var c = CollisionShape3D.new()
 	var cap = CapsuleShape3D.new()
@@ -260,16 +205,18 @@ func _key(k: Key) -> float:
 
 func _physics_process(delta: float) -> void:
 	var dir = Vector3(_key(KEY_D) - _key(KEY_A), 0, _key(KEY_S) - _key(KEY_W)).normalized().rotated(Vector3.UP, pivot.rotation.y)
-	var speed = 8.5 if _key(KEY_SHIFT) > 0.0 else 5.0
+	var speed = 14.0 if _key(KEY_SHIFT) > 0.0 else 5.0
 	player.velocity.x = dir.x * speed
 	player.velocity.z = dir.z * speed
-	if not player.is_on_floor():
-		player.velocity.y -= 18.0 * delta
-	elif _key(KEY_SPACE) > 0.0:
+	# 물속(지상)에서는 바닥이 아니어도 점프해서 물가로 올라올 수 있다
+	var in_water = player.position.y < -0.4 and player.position.y > -20.0
+	if _key(KEY_SPACE) > 0.0 and (player.is_on_floor() or in_water):
 		player.velocity.y = 6.5
+	elif not player.is_on_floor():
+		player.velocity.y -= 18.0 * delta
 	player.move_and_slide()
-	player.position.x = clampf(player.position.x, -39.0, 39.0)
-	player.position.z = clampf(player.position.z, -39.0, 39.0)
+	player.position.x = clampf(player.position.x, -WORLD_LIMIT, WORLD_LIMIT)
+	player.position.z = clampf(player.position.z, -WORLD_LIMIT, WORLD_LIMIT)
 	if dir.length() > 0.1:
 		hero.rotation.y = lerp_angle(hero.rotation.y, atan2(-dir.x, -dir.z), 0.2)
 	hero.animate(delta, dir.length() > 0.1)
